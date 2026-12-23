@@ -17,9 +17,9 @@ st.set_page_config(page_title="Provisão de ROI - Renda Fixa", layout="wide")
 
 @st.cache_data(ttl=300)
 def get_selic_live():
-    """SELIC oficial BCB - SÉRIE 432 (Efetiva Anual)"""
+    """SELIC oficial BCB - SÉRIE 1178 (Taxa meta Copom)"""
     try:
-        url = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados?formato=json&dataInicial=01/07/2016"
+        url = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.1178/dados?formato=json&dataInicial=01/01/2020"
         response = requests.get(url, timeout=10)
         data = response.json()
         df = pd.DataFrame(data)
@@ -27,24 +27,44 @@ def get_selic_live():
         df['selic_rate'] = pd.to_numeric(df['valor'])
         return df[['date', 'selic_rate']].tail(60).reset_index(drop=True)
     except:
+        # Fallback: valor atual da meta (13,75%)
         dates = pd.date_range(end=date.today(), periods=60)
-        return pd.DataFrame({'date': dates, 'selic_rate': [14.25]*60})
+        return pd.DataFrame({'date': dates, 'selic_rate': [13.75]*60})
 
 @st.cache_data(ttl=300)
 def get_selic_complete_historic():
-    """HISTÓRICO COMPLETO SELIC 2016-2026 - Dados reais da API BCB"""
+    """HISTÓRICO COMPLETO SELIC 2020-2026 - Série 1178 (Meta Copom)"""
     try:
-        url = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.432/dados?formato=json&dataInicial=01/07/2016"
-        response = requests.get(url, timeout=10)
+        url = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.1178/dados?formato=json&dataInicial=01/01/2020"
+        response = requests.get(url, timeout=15)
+        response.raise_for_status()
         data = response.json()
+
+        # Validação: garante que é uma lista não vazia de dicionários
+        if not isinstance(data, list) or len(data) == 0:
+            raise ValueError("Resposta da API vazia ou inválida")
+        
         df = pd.DataFrame(data)
-        df['date'] = pd.to_datetime(df['data'], format='%d/%m/%Y', dayfirst=True)
-        df['selic_rate'] = pd.to_numeric(df['valor'])
+
+        # Validação das colunas esperadas
+        if 'data' not in df.columns or 'valor' not in df.columns:
+            raise ValueError(f"Colunas inesperadas:{df.columns.tolist()}")
+        
+        df['date'] = pd.to_datetime(df['data'], format='%d/%m/%Y', dayfirst=True, errors = 'coerce')
+        df['selic_rate'] = pd.to_numeric(df['valor'], errors = 'coerce')
+
+        #Remover linhas inváidas
+        df = df.dropna(subset=['date', 'selic_rate'])
+        if df.empty:
+            raise ValueError("Nenhum registro válido após limpeza")
+
         df['year'] = df['date'].dt.year
+        df = df.sort_values('date').reset_index(drop=True)
         
-        df_2020 = df[df['date'] >= '2020-01-01'].copy()
+        df_2020 = df[df['date'] >= '2020-01-01'].copy().reset_index(drop=True)
         
-        return df.sort_values('date').reset_index(drop=True), df_2020.sort_values('date').reset_index(drop=True)
+        return df, df_2020
+    
     except Exception as e:
         st.error(f"Erro ao buscar histórico SELIC: {e}")
         return None, None
@@ -276,7 +296,7 @@ with st.expander("📋 **Detalhamento Renda Fixa**"):
     st.dataframe(df_detalhe, use_container_width=True)
 
 # HISTÓRICO SELIC
-with st.expander("📈 **Histórico Completo SELIC (2016-2026) - Dados Oficiais BCB**", expanded=True):
+with st.expander("📈 **Histórico Completo SELIC OVER - (2020-2026) - Dados Oficiais BCB**", expanded=True):
     
     # Busca dados completos
     selic_complete, selic_2020 = get_selic_complete_historic()
