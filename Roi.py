@@ -349,7 +349,7 @@ with st.expander("📈 **Histórico Completo SELIC OVER - (2020-2026) - Dados Of
         
         # ==================== ANÁLISE COMPLETA 2020-2026 ====================
         st.markdown("---")
-        st.markdown("## **ANÁLISE SELIC (2020 - Jul/2026)**")
+        st.markdown("## **ANÁLISE SELIC (2020/2026)**")
         
         # Máximo geral
         max_idx = selic_2020['selic_rate'].idxmax()
